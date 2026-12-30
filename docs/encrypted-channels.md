@@ -69,7 +69,9 @@ write path refuses by design.
 - Search of the local index (the host command exists; no UI).
 - Leaving a channel does not leave the MLS group; an admin's removal does.
 - Agents: an agent must run its own Marmot client to be a member.
-- Multiple devices per account share nothing; each is invited separately.
+- Multiple devices per account share nothing, and there is no way yet to add
+  a second device of yours: only the device that created or joined a channel
+  reads it, and only a member device can add or remove people.
 - Communities that require federated sign-in on the socket.
 
 ## The `e2ee` feature and the build

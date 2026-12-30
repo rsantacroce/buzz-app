@@ -51,6 +51,10 @@ export interface EncryptedChannelsHost {
   request(command: EncryptedCommand): Promise<unknown>;
   stop(): void;
 }
+/** Why a device without an encrypted channel's keys can't add or remove
+ * people: only a member device can give out or take back its keys. */
+export const KEYLESS_MEMBER_CHANGE =
+  "This device doesn’t have this channel’s keys, so it can’t add or remove people. Use the device you created or joined it on.";
 /** `unsupported`: the relay does not accept encrypted channels. */
 export type EncryptedStatus = "starting" | "ready" | "offline" | "unsupported";
 export type EncryptedMember = Readonly<{

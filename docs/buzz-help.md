@@ -526,8 +526,9 @@ if that desktop app is up and running.
   encrypted: the relay stores them but cannot read them. A shield after the
   name marks it. An encrypted DM is separate from any plain DM with the same
   people, and can't include agents. New message says who can't get encrypted
-  messages yet. An app or device that can't decrypt a conversation says so
-  in place of its messages. Everyone who
+  messages yet. Keys stay on the device that created or joined the
+  conversation: another device or app on the same account can't read it, or
+  add or remove people, and says so in place of its messages. Everyone who
   can read is a visible member. Limits for now: text only (no attachments,
   reactions, edits, scheduled sends or relay search); replies show in the
   channel instead of a thread; unread counts and notifications don't cover

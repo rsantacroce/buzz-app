@@ -56,6 +56,7 @@ function setup(
   type = "stream",
   visibility: "private" | "public" = "private",
   joinRole: "member" | "guest" = "member",
+  e2ee = false,
 ) {
   const viewer = keypair(),
     relay = keypair(),
@@ -154,6 +155,7 @@ function setup(
                 [visibility],
                 ["join_role", joinRole],
                 ["name", "Design"],
+                ...(e2ee ? [["e2ee"]] : []),
               ],
             }),
             ...(rolesAvailable
@@ -313,6 +315,12 @@ function setup(
       addChannelMember(owner.session, id, person.pubkey, signal, intent),
   };
 }
+it("refuses to add someone to an encrypted channel this device has no keys for", async () => {
+  const t = setup("stream", "private", "member", true);
+  await t.ready();
+  await expect(t.add()).rejects.toThrow("doesn’t have this channel’s keys");
+  expect(t.publish).not.toHaveBeenCalled();
+});
 it("adds a private-channel participant explicitly and confirms the live roster using membership capability alone", async () => {
   const t = setup();
   await t.ready();

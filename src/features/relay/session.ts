@@ -1,5 +1,8 @@
 import { threadChannel, threadReference } from "./thread-reference";
-import { createEncryptedChannels } from "./encrypted-channels.ts";
+import {
+  createEncryptedChannels,
+  KEYLESS_MEMBER_CHANGE,
+} from "./encrypted-channels.ts";
 import type { LocalAgentSource } from "../agents/local-activity";
 // FOUNDATION: One relay session owns reads, local intent, delivery and shared views.
 import { mergeLegacyWorkspaces } from "./workspace-migration";
@@ -2023,11 +2026,11 @@ export function createRelaySession(
     canAccess: (id) =>
       !closed && !revoking && !cacheClearing && canReadRemote(id),
     acceptDiscovery: (events) => channels.acceptDiscovery(events),
-    beforeRemoval: encrypted
-      ? async (id, pubkey) => {
-          if (encrypted.has(id)) await encrypted.remove(id, [pubkey]);
-        }
-      : undefined,
+    beforeRemoval: async (id, pubkey) => {
+      if (encrypted?.has(id)) await encrypted.remove(id, [pubkey]);
+      else if (channels.queries.get?.(id)?.encrypted)
+        throw new Error(KEYLESS_MEMBER_CHANGE);
+    },
   });
   const workflows = createWorkflows({
     profiles: profiles.queries,

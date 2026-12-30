@@ -1,6 +1,7 @@
 import { viewerMember } from "../relay/membership";
 import { agentUnavailable } from "../agents/choices";
 import type { RelaySession } from "../relay/session";
+import { KEYLESS_MEMBER_CHANGE } from "../relay/encrypted-channels";
 import type { ChannelSummary } from "../relay/contracts";
 import type {
   LocalEvents,
@@ -82,6 +83,12 @@ export function canShareSoloChat(
 const channelOf = (session: RelaySession, channelId: string) =>
   session.channels.list().channels.find((item) => item.id === channelId) ??
   session.channels.get?.(channelId);
+
+/** An encrypted channel takes member changes only through its MLS group,
+ * marked by the relay even on a device that doesn't hold the group. */
+const encryptedHere = (session: RelaySession, channelId: string) =>
+  session.encrypted?.has(channelId) ||
+  !!channelOf(session, channelId)?.encrypted;
 
 const knownAgent = (session: RelaySession, pubkey: string) =>
   session.agentChoices
@@ -237,7 +244,7 @@ async function addEncryptedMembers(
   signal: AbortSignal,
 ) {
   const encrypted = session.encrypted;
-  if (!encrypted) throw new Error("Member additions are unavailable.");
+  if (!encrypted?.has(channelId)) throw new Error(KEYLESS_MEMBER_CHANGE);
   if (people.some((pubkey) => !keyPattern.test(pubkey)))
     throw new Error("Choose a valid person or agent.");
   if (!canAddMembers(session, channelOf(session, channelId)))
@@ -268,7 +275,7 @@ export async function addChannelMember(
   receipts?: LocalEvents,
   soloParticipant = false,
 ) {
-  if (session.encrypted?.has(channelId)) {
+  if (encryptedHere(session, channelId)) {
     await addEncryptedMembers(session, channelId, [pubkey], signal);
     return undefined;
   }
@@ -735,7 +742,7 @@ export async function addChannelMembersAtOnce(
   const { migration } = intents.values().next().value ?? {};
   const members = new Set<string>();
   const stored = new Set<string>();
-  if (session.encrypted?.has(channelId))
+  if (encryptedHere(session, channelId))
     try {
       await addEncryptedMembers(session, channelId, people, signal);
       return { members: new Set(people), stored };
