@@ -544,7 +544,6 @@ export async function connectNativeTransport(
   const origin = communityDestination(community).url;
   const observeRefusal = await nativeRefusals(origin);
   // False in builds without the host's `e2ee` feature.
-  const encryption = await invoke<boolean>("e2ee_available").catch(() => false);
   const info = await nativeRelayInfo(origin, signal);
   const author = relaySelf(info);
   if (!author) throw new Error("Relay did not advertise its identity");
@@ -650,6 +649,8 @@ export async function connectNativeTransport(
         validateMemberAdministrationTemplate(event, transport.viewer ?? "");
     },
   );
+  // Asked last, once connected: a build without the `e2ee` feature says no.
+  const encryption = await invoke<boolean>("e2ee_available").catch(() => false);
   // Capabilities describe implemented host operations, not everything this key can sign.
   return {
     ...transport,
