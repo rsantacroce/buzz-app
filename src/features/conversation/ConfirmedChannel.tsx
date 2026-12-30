@@ -8,6 +8,7 @@ import { rosterRecovering } from "../relay/live-recovery";
 import { useRecovery, useRecoveryOwns } from "../relay/RecoveryNotice";
 import { ComposerRecoveryNotice } from "../messages/ComposerRecoveryNotice";
 import type { RelaySession } from "../relay/session";
+import { useSealedChannel } from "../relay/useEncryptedChannel";
 
 /** What is mounted on a channel: a thread, which only reads it, or the
  * conversation with its composer. */
@@ -65,7 +66,7 @@ export function ConfirmedChannel({
   children: (channel: ChannelSummary) => ReactNode;
 }) {
   const confirmed = confirmedChannel(view, channel, session.viewer);
-  const sealed = useSealed(session, channelId, confirmed);
+  const sealed = useSealedChannel(session, channelId, confirmed);
   if (sealed === "waiting")
     return (
       <MessageLoading
@@ -95,35 +96,6 @@ function Sealed({ text }: { text: string }) {
     </p>
   );
 }
-const never = () => () => {};
-/** Why this app can't show an end-to-end encrypted channel, `"waiting"` while
- * this device is still loading its keys, or nothing when it can show it. */
-function useSealed(
-  session: Session,
-  channelId: string,
-  channel: ChannelSummary | undefined,
-) {
-  const encrypted = session.encrypted;
-  const state = () =>
-    !encrypted
-      ? "none"
-      : encrypted.has(channelId)
-        ? "keys"
-        : encrypted.status() === "starting"
-          ? "starting"
-          : "missing";
-  const keys = useSyncExternalStore(
-    encrypted?.subscribe ?? never,
-    state,
-    state,
-  );
-  if (!channel?.encrypted || keys === "keys") return undefined;
-  if (keys === "starting") return "waiting" as const;
-  return keys === "none"
-    ? "This conversation is end-to-end encrypted. Open it in a Buzz desktop app that has encryption to read it."
-    : "This conversation is end-to-end encrypted, and this device doesn’t have its keys. Open it on the device you joined it from.";
-}
-
 /** In place of a view with no usable channel: the message placeholders while
  * the roster read is still expected to settle the channel, else the most
  * specific reason known. It reads the list and the roster read itself, so

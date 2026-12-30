@@ -224,3 +224,26 @@ export function ChannelJoinNotice({
     </section>
   );
 }
+
+/** In place of the composer of an end-to-end encrypted conversation that this
+ * app or device can't read: why, and where it can be read. */
+export function SealedChannelNotice({ text }: { text: string }) {
+  return (
+    <section
+      aria-label="Encrypted conversation"
+      className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center p-3"
+    >
+      <div
+        data-ready
+        className={`${styles.channelJoinSurface} pointer-events-auto flex w-fit max-w-full items-center justify-center p-1.5`}
+      >
+        <p
+          role="status"
+          className="max-w-md px-2 text-center text-body-sm text-subtle"
+        >
+          {text}
+        </p>
+      </div>
+    </section>
+  );
+}

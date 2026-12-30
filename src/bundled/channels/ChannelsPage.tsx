@@ -106,7 +106,10 @@ import { Button } from "../../shared/design-system/ui/Button";
 import { IconButton } from "../../shared/design-system/ui/IconButton";
 import { ChannelHeaderMenu } from "./ChannelHeaderMenu";
 import { ChannelSettingsPanel } from "./ChannelSettingsPanel";
-import { ChannelJoinNotice } from "../../features/messages/ChannelJoinNotice";
+import {
+  ChannelJoinNotice,
+  SealedChannelNotice,
+} from "../../features/messages/ChannelJoinNotice";
 import { ComposerRecoveryNotice } from "../../features/messages/ComposerRecoveryNotice";
 import { ChannelStateNotice, ChannelStateRegion } from "./ChannelStateNotice";
 import {
@@ -215,6 +218,7 @@ import { useSidebarPreferences } from "./useSidebarPreferences";
 import { channelHasUnread } from "./useSidebarFilters";
 import { inFieldOutsideComposer } from "./conversation-rows";
 import styles from "./Channels.module.css";
+import { useSealedChannel } from "../../features/relay/useEncryptedChannel";
 import { BOARD_MAIN_MIN_REM } from "./panel-split";
 import type { CommunityReader } from "../../features/communities/service";
 import { avatarMedia } from "../../shared/avatar-source";
@@ -3704,6 +3708,9 @@ function ChannelWorkspace({
     (current.archived ||
       (current.readOnly &&
         (!current.cached || current.viewerRole === "guest")));
+  // An encrypted conversation this app or device can't decrypt: say why in
+  // place of the composer, which could only send plaintext the relay refuses.
+  const sealed = useSealedChannel(queries, current?.id, current);
   const archivedMessage =
     current?.readOnly && !current.cached && current.viewerRole !== "guest"
       ? "This channel is archived and read-only."
@@ -3975,7 +3982,11 @@ function ChannelWorkspace({
           }
         />
       )}
+      {current && sealed && sealed !== "waiting" && (
+        <SealedChannelNotice text={sealed} />
+      )}
       {current &&
+        !sealed &&
         !current.archived &&
         current.viewerRole !== "guest" &&
         (!current.readOnly || current.cached) && (
