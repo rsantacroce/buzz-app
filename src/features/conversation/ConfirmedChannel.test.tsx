@@ -64,3 +64,46 @@ it("reveals a quick sheet once the recovery line shows under the placeholders", 
 });
 
 const LIST = { status: "error", channels: [] };
+
+it("explains an encrypted conversation this app or device can't read", () => {
+  const channel = { id: "channel", name: "secret", encrypted: true } as const;
+  const base = {
+    recovery: createRecovery([]),
+    viewer: "viewer",
+    live: {
+      subscribe: () => () => {},
+      snapshot: () => ({ roster: { state: "verified" } }),
+    },
+    channels: { subscribeList: () => () => {}, list: () => LIST },
+  };
+  type Session = Parameters<typeof ConfirmedChannel>[0]["session"];
+  const keys = (has: boolean) => ({
+    subscribe: () => () => {},
+    has: () => has,
+    status: () => "ready" as const,
+  });
+  const show = (encrypted?: ReturnType<typeof keys>) =>
+    render(
+      <ConfirmedChannel
+        session={{ ...base, encrypted } as unknown as Session}
+        view="conversation"
+        channelId="channel"
+        channel={channel as never}
+      >
+        {() => <p>Conversation</p>}
+      </ConfirmedChannel>,
+    );
+  show(keys(false));
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "this device doesn’t have its keys",
+  );
+  cleanup();
+  show(keys(true));
+  expect(screen.getByText("Conversation")).toBeVisible();
+  cleanup();
+  show();
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Open it in a Buzz desktop app that has encryption to read it.",
+  );
+  base.recovery.dispose();
+});

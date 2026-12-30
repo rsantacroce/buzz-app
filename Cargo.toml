@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/fs", "crates/agent-command", "crates/pairing", "crates/plugin-manager", "crates/agent-controller", "crates/credential-store", "crates/dev-credential-helper", "src/bundled/mesh-compute/compute", "crates/ifc-core", "crates/buzz-ifc", "crates/nsec-backup", "src-tauri", "src-tauri/tests/webkit-reaper"]
+members = ["crates/fs", "crates/agent-command", "crates/pairing", "crates/plugin-manager", "crates/agent-controller", "crates/credential-store", "crates/dev-credential-helper", "src/bundled/mesh-compute/compute", "crates/ifc-core", "crates/buzz-ifc", "crates/nsec-backup", "crates/e2ee", "src-tauri", "src-tauri/tests/webkit-reaper"]
 default-members = ["crates/plugin-manager"]
 exclude = ["vendor/crypto_box"]
 resolver = "2"
@@ -20,6 +20,10 @@ opt-level = 3
 # Cargo.lock no longer uses the patch.
 [patch.crates-io]
 crypto_box = { path = "vendor/crypto_box" }
+# MDK's own [patch.crates-io] at the tag crates/e2ee pins; a git dependency
+# does not inherit its workspace's patches. Remove with crates/e2ee.
+hax-lib-macros = { git = "https://github.com/cryspen/hax.git", rev = "8f9cb576e58f6cc7e9ed249a7d4439b0f7ed0da7" }
+libsqlite3-sys = { git = "https://github.com/rusqlite/rusqlite.git", rev = "0f1ab7393ae5d62d44a94a5a5107c00b23d4ed58" }
 
 # Line tables keep file:line in panic backtraces and crash symbolication, but
 # full DWARF bloats target/ badly (27G on a clean dev build). Line tables only

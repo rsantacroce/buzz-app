@@ -520,6 +520,21 @@ if that desktop app is up and running.
   only). To have **New channel** start with Private on, turn on **Start new
   channels as private** in **Settings → Appearance**. The member avatars in the header manage members, access and roles.
   Archived channels are read-only, and owners and admins can unarchive them.
+- **Encrypted channels and DMs** (desktop builds with encryption, on relays
+  that support it). Turn on **Encrypted** in **New channel**, or in **New
+  message** for a DM, to make a conversation whose messages are end-to-end
+  encrypted: the relay stores them but cannot read them. A shield after the
+  name marks it. An encrypted DM is separate from any plain DM with the same
+  people, and can't include agents. New message says who can't get encrypted
+  messages yet. An app or device that can't decrypt a conversation says so
+  in place of its messages. Everyone who
+  can read is a visible member. Limits for now: text only (no attachments,
+  reactions, edits, scheduled sends or relay search); replies show in the
+  channel instead of a thread; unread counts and notifications don't cover
+  them; each device joins separately and sees only messages sent after it
+  joined; a person can be added only after they have opened a Buzz desktop app
+  with encryption once. The relay still sees who the members are, the
+  channel's name, and when messages are sent.
 - **Managed membership.** Some channels have a membership manager, shown as
   **Membership** in the channel's details. It decides who joins, leaves,
   changes role or is removed. There, **Join**, **Leave** or a member change can

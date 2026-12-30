@@ -58,6 +58,7 @@ import {
 } from "../../shared/view-state";
 import type { MessageIntent } from "../channel-navigation/routes";
 import { Button } from "../../shared/design-system/ui/Button";
+import { Switch } from "../../shared/design-system/ui/Switch";
 import {
   useVerifiedNames,
   withVerifiedNames,
@@ -327,6 +328,29 @@ export function NewMessage({
   const [busy, setBusy] = useState<"uploading" | "sending" | undefined>();
   const [error, setError] = useState("");
   const [uploadFailed, setUploadFailed] = useState(false);
+  // End-to-end encryption, where this app offers it: a new DM only, of
+  // people who opened a Buzz app with encryption.
+  const [encryptedMode, setEncryptedMode] = useState(false);
+  const encryption = encryptedMode && session.directMessages.encryption;
+  const [unencryptable, setUnencryptable] = useState<
+    readonly string[] | undefined
+  >([]);
+  const recipientKeys = recipients.map((person) => person.pubkey).join();
+  useEffect(() => {
+    if (!encryption || !recipientKeys) {
+      setUnencryptable([]);
+      return;
+    }
+    setUnencryptable(undefined);
+    const controller = new AbortController();
+    void session.directMessages
+      .unencryptable(recipientKeys.split(","), controller.signal)
+      .then(setUnencryptable, () => {
+        // A failed check is not a refusal: sending checks again.
+        if (!controller.signal.aborted) setUnencryptable([]);
+      });
+    return () => controller.abort();
+  }, [encryption, recipientKeys, session.directMessages]);
   const [draftChannel] = useState(() => crypto.randomUUID());
   // Mentions follow the DM this message starts, from its first render.
   const reservation = useRef<() => void>(undefined);
@@ -720,11 +744,17 @@ export function NewMessage({
         // one shown, and named agents join it with its history. The message
         // goes where the relay says now: someone may have joined the DM it
         // gave an earlier attempt, so every new message asks again.
-        const id = await session.directMessages.open(
-          recipients.map((person) => person.pubkey),
-          controller.signal,
-          true,
-        );
+        const id = encryption
+          ? (existing?.id ??
+            (await session.directMessages.openEncrypted(
+              recipients.map((person) => person.pubkey),
+              controller.signal,
+            )))
+          : await session.directMessages.open(
+              recipients.map((person) => person.pubkey),
+              controller.signal,
+              true,
+            );
         controller.signal.throwIfAborted();
         validateAgents();
         const messageId = sendWithOwnerMentions(
@@ -824,6 +854,8 @@ export function NewMessage({
     for (const channel of channels) {
       if (
         channel.channelType !== "dm" ||
+        // Encrypted and plaintext DMs of the same people are separate.
+        !!session.encrypted?.has(channel.id) !== encryption ||
         channel.archived ||
         channel.cached ||
         channel.readOnly ||
@@ -847,11 +879,19 @@ export function NewMessage({
         match = channel;
     }
     return match;
-  }, [channels, recipients, session.viewer, profiles]);
+  }, [
+    channels,
+    recipients,
+    session.viewer,
+    session.encrypted,
+    profiles,
+    encryption,
+  ]);
   // Agents named for an existing DM of these people join it, with its history.
-  const joining = existing
-    ? named.filter((person) => !existing.members?.includes(person.pubkey))
-    : [];
+  const joining =
+    existing && !encryption
+      ? named.filter((person) => !existing.members?.includes(person.pubkey))
+      : [];
   return (
     <section
       className={styles.page}
@@ -901,6 +941,33 @@ export function NewMessage({
         ) : null}
       </div>
       <div className={styles.feedback}>
+        {session.directMessages.encryption && (
+          <Switch
+            label="Encrypted"
+            checked={encryptedMode}
+            readOnly={!!busy || locked}
+            onCheckedChange={(checked) => {
+              setEncryptedMode(checked);
+              setError("");
+            }}
+          />
+        )}
+        {encryption && !!unencryptable?.length && (
+          <p role="alert">
+            {encryptionRefusal(
+              named.filter((person) => unencryptable.includes(person.pubkey)),
+            )}
+          </p>
+        )}
+        {encryption &&
+          !existing &&
+          recipients.length > 0 &&
+          unencryptable?.length === 0 && (
+            <p role="status">
+              Only you and the people here can read this conversation. Text only
+              for now: files can’t be attached.
+            </p>
+          )}
         {joining.length > 0 && (
           <p role="status">
             Sending adds{" "}
@@ -970,8 +1037,8 @@ export function NewMessage({
           disabled={!recipients.length}
           submission={{
             draftKey,
-            attachments: true,
-            allowAttachmentOnly: true,
+            attachments: !encryption,
+            allowAttachmentOnly: !encryption,
             recoveredDraft: restoredDraft,
             onDraftChange: draftEdited,
             locked,
@@ -980,7 +1047,8 @@ export function NewMessage({
               !!busy ||
               !recipients.length ||
               typed ||
-              !session.directMessages.available,
+              !session.directMessages.available ||
+              (encryption && unencryptable?.length !== 0),
             submit: (
               draft,
               files,
@@ -995,6 +1063,20 @@ export function NewMessage({
       </DraftMentionRoster.Provider>
     </section>
   );
+}
+/** Why these recipients can't be in an encrypted DM, and what to do. */
+function encryptionRefusal(
+  people: readonly { name: string; isAgent?: boolean | undefined }[],
+) {
+  const names = new Intl.ListFormat(undefined, { type: "conjunction" }).format(
+    people.map((person) => person.name),
+  );
+  const one = people.length === 1;
+  if (people.every((person) => person.isAgent))
+    return `${names} ${one ? "is an agent" : "are agents"}, and agents can’t read encrypted messages. Remove ${one ? "it" : "them"}, or turn off Encrypted.`;
+  if (people.some((person) => person.isAgent))
+    return `${names} can’t get encrypted messages: agents can’t read them, and people need to open a Buzz app that has encryption first. Remove them, or turn off Encrypted.`;
+  return `${names} can’t get encrypted messages yet: ${one ? "they need" : "each needs"} to open a Buzz app that has encryption first. Remove them, or turn off Encrypted.`;
 }
 type Keeping = { session: RelaySession; scope: string; channel: string };
 /** A draft's files, which move with it. */

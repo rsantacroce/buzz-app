@@ -104,6 +104,7 @@ import { ARTIFACT_KIND } from "../agents/agent-config-artifacts";
 import type { EventTemplate, VerifiedEvent } from "nostr-tools";
 import { directMessageRefusal } from "./direct-message-policy";
 import type { ActivityApiHost } from "./activity-api";
+import type { EncryptedChannelsHost } from "./encrypted-channels.ts";
 import {
   createEventVerifier,
   eventDto,
@@ -204,6 +205,8 @@ export interface ReadTransport {
   readonly writeSidebarSort?: SidebarSortMutator;
   readonly writeSidebarFilter?: SidebarFilterMutator;
   readonly readState?: ReadStateHost;
+  /** End-to-end encrypted channels, where the host can run MLS. */
+  readonly encryptedChannels?: EncryptedChannelsHost;
   /** The relay serves `/buzz/v1` read state (NIP-11 `buzz_v1` version 2). */
   readonly activityApi?: ActivityApiHost;
   /** Purpose-bound NIP-ER codec; never a general NIP-44 or signing primitive. */

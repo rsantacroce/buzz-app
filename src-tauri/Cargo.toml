@@ -8,6 +8,9 @@ rust-version = "1.95"
 
 [features]
 native-mcp = ["dep:tauri-plugin-mcp-bridge"]
+# End-to-end encrypted channels (Marmot/MLS). Off by default: it links MDK and
+# builds the app's SQLite as SQLCipher with a vendored OpenSSL.
+e2ee = ["dep:buzz-e2ee"]
 
 # build.rs's own tests.
 [[test]]
@@ -32,6 +35,7 @@ tauri-build = { version = "2.8.0", features = [] }
 [dependencies]
 buzz-mesh-compute = { path = "../src/bundled/mesh-compute/compute" }
 buzz-nsec-backup = { path = "../crates/nsec-backup" }
+buzz-e2ee = { path = "../crates/e2ee", optional = true }
 buzz-pairing = { path = "../crates/pairing" }
 tokio-util = "0.7"
 tokio-tungstenite = { version = "0.29", features = ["rustls-tls-native-roots"] }

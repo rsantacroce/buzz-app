@@ -245,6 +245,13 @@ export type ChannelStoreOptions = {
   publicDirectoryPage?: number;
   now?: () => number;
   local?: Pick<Outbox, "snapshot" | "subscribe">;
+  /** Messages this device decrypted in end-to-end encrypted channels, and
+   * its undelivered sends there. Shown in windows; never folded into saved
+   * heads, previews kept on disk, or relay evidence. */
+  encrypted?: Pick<
+    import("./encrypted-channels.ts").EncryptedChannels,
+    "events" | "operations" | "subscribe"
+  >;
   /** The session's send clock; rendered windows raise its channel watermarks. */
   clock?: MessageClock;
   notifyListener?: (listener: () => void) => void;
@@ -606,6 +613,7 @@ export function createChannelStore(
     publicDirectoryPage = PUBLIC_CHANNEL_PAGE,
     now = Date.now,
     local,
+    encrypted,
     clock = new MessageClock(),
     notifyListener = (listener: () => void) => listener(),
     profiling = createRelayProfiler(),
@@ -1037,6 +1045,7 @@ export function createChannelStore(
         old.hidden === channel.hidden &&
         old.private === channel.private &&
         old.autoJoin === channel.autoJoin &&
+        old.encrypted === channel.encrypted &&
         old.channelType === channel.channelType &&
         old.parentChannelId === channel.parentChannelId &&
         old.huddle === channel.huddle &&
@@ -1178,8 +1187,16 @@ export function createChannelStore(
           continue;
         combined.set(item.event.id, item.event);
       }
+      // This device's whole decrypted history: no relay page bounds it.
+      const sealed = encrypted?.operations(state.channelId) ?? [];
+      for (const event of encrypted?.events(state.channelId) ?? [])
+        combined.set(event.id, event);
+      for (const item of sealed) combined.set(item.event.id, item.event);
       rows = profiling.measure("view.reconcile", state.channelId, () =>
-        state.projection.reconcile([...combined.values()], operations),
+        state.projection.reconcile(
+          [...combined.values()],
+          sealed.length ? [...operations, ...sealed] : operations,
+        ),
       );
     }
     const next = {
@@ -6506,6 +6523,11 @@ export function createChannelStore(
     setList(list);
     profileSave ??= setTimeout(saveProfiles, 1000);
   });
+  const unsubscribeEncrypted = encrypted?.subscribe((channelId) => {
+    if (disposed) return;
+    const state = channelId && windows.get(channelId);
+    if (state) setWindow(state, {});
+  });
   const unsubscribeLocal = local?.subscribe(() => {
     if (disposed) return;
     const next = new Map(
@@ -6869,6 +6891,7 @@ export function createChannelStore(
     if (referenceWake) clearTimeout(referenceWake.timer);
     referenceWake = undefined;
     unsubscribeLocal?.();
+    unsubscribeEncrypted?.();
     unsubscribeProfiles();
     unsubscribeStatuses?.();
     epoch++;

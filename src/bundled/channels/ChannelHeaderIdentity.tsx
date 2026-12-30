@@ -2,7 +2,8 @@ import { useEffect, type ComponentProps } from "react";
 import type { ChannelSummary } from "../../features/relay/contracts";
 import type { RelaySession } from "../../features/relay/session";
 import { useHeaderChannel } from "../../features/relay/listed-channel";
-import { ClockIcon } from "../../shared/design-system/icons/index";
+import { ClockIcon, ShieldIcon } from "../../shared/design-system/icons/index";
+import { useEncryptedChannel } from "../../features/relay/useEncryptedChannel";
 import { SurfaceButton } from "../../shared/design-system/ui/SurfaceButton";
 import { SoloChatTitle } from "../../features/solo/SoloChatTitle";
 import { ChannelMemberAvatars } from "./ChannelMemberAvatars";
@@ -88,11 +89,18 @@ export function ChannelHeaderIdentity({
   useEffect(() => {
     if (temporary) return channels.demandActivity?.();
   }, [temporary, channels]);
-  const hint = detail ?? access.title;
+  // This device's keys, or the relay's marker where this device has none.
+  const marked = useHeaderChannel(
+    session.channels,
+    channelId,
+    (channel) => !!channel?.encrypted,
+  );
+  const encrypted = useEncryptedChannel(session, channelId) || marked;
+  const hint = `${detail ?? access.title}${encrypted ? " · End-to-end encrypted" : ""}`;
   return (
     <SurfaceButton
       {...props}
-      aria-label={`${access.label(name)}${detail ? `, ${detail}` : ""}${archives ? `. ${archives}` : ""}`}
+      aria-label={`${access.label(name)}${detail ? `, ${detail}` : ""}${encrypted ? ". End-to-end encrypted" : ""}${archives ? `. ${archives}` : ""}`}
       title={archives ? `${hint} · ${archives}` : hint}
       aria-haspopup="dialog"
       className={styles.identity}
@@ -117,6 +125,11 @@ export function ChannelHeaderIdentity({
             name
           )}
         </span>
+        {encrypted && (
+          <span className={styles.archives} data-channel-encrypted="">
+            <ShieldIcon size={16} />
+          </span>
+        )}
         {archives && (
           <span className={styles.archives} data-channel-temporary="">
             <ClockIcon size={16} />

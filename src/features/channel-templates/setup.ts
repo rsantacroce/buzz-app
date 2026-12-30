@@ -21,6 +21,9 @@ export type ChannelCreationInput = Readonly<{
   /** Source label for an imported channel creation. */
   migration?: string | undefined;
   setup?: ChannelSetup | undefined;
+  /** Create an end-to-end encrypted channel: private, text only, and without
+   * `ttlSeconds`, `labels` or `setup`. Needs `session.encrypted`. */
+  encrypted?: true | undefined;
 }>;
 /** Whether a request asks for anything beyond the channel itself. A template
  * that currently resolves to nothing still names itself in `setup`. */

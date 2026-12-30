@@ -12,7 +12,10 @@ import type { RelaySession } from "../relay/session";
 /** What is mounted on a channel: a thread, which only reads it, or the
  * conversation with its composer. */
 type ChannelView = "thread" | "conversation";
-type Session = Pick<RelaySession, "recovery" | "live" | "channels" | "viewer">;
+type Session = Pick<
+  RelaySession,
+  "recovery" | "live" | "channels" | "viewer" | "encrypted"
+>;
 
 const DID_NOT_LOAD = "This conversation didn’t load.";
 
@@ -62,6 +65,15 @@ export function ConfirmedChannel({
   children: (channel: ChannelSummary) => ReactNode;
 }) {
   const confirmed = confirmedChannel(view, channel, session.viewer);
+  const sealed = useSealed(session, channelId, confirmed);
+  if (sealed === "waiting")
+    return (
+      <MessageLoading
+        label={view === "thread" ? "Loading thread…" : "Loading conversation…"}
+        placeholders={view !== "thread"}
+      />
+    );
+  if (sealed) return <Sealed text={sealed} />;
   return confirmed ? (
     children(confirmed)
   ) : (
@@ -72,6 +84,44 @@ export function ConfirmedChannel({
       channel={channel}
     />
   );
+}
+
+/** A settled notice, which is all a quick-opening sheet will show. */
+function Sealed({ text }: { text: string }) {
+  useSheetReady(true);
+  return (
+    <p role="status" className={styles.empty}>
+      {text}
+    </p>
+  );
+}
+const never = () => () => {};
+/** Why this app can't show an end-to-end encrypted channel, `"waiting"` while
+ * this device is still loading its keys, or nothing when it can show it. */
+function useSealed(
+  session: Session,
+  channelId: string,
+  channel: ChannelSummary | undefined,
+) {
+  const encrypted = session.encrypted;
+  const state = () =>
+    !encrypted
+      ? "none"
+      : encrypted.has(channelId)
+        ? "keys"
+        : encrypted.status() === "starting"
+          ? "starting"
+          : "missing";
+  const keys = useSyncExternalStore(
+    encrypted?.subscribe ?? never,
+    state,
+    state,
+  );
+  if (!channel?.encrypted || keys === "keys") return undefined;
+  if (keys === "starting") return "waiting" as const;
+  return keys === "none"
+    ? "This conversation is end-to-end encrypted. Open it in a Buzz desktop app that has encryption to read it."
+    : "This conversation is end-to-end encrypted, and this device doesn’t have its keys. Open it on the device you joined it from.";
 }
 
 /** In place of a view with no usable channel: the message placeholders while

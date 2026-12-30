@@ -227,6 +227,36 @@ function withMemberMigration<T>(
   return lock(`member-add:${channelId}`, run);
 }
 
+/** Add people to an end-to-end encrypted channel: the host adds them to the
+ * channel and to its MLS group together. Only accounts that have published a
+ * KeyPackage can receive the group's keys. */
+async function addEncryptedMembers(
+  session: RelaySession,
+  channelId: string,
+  people: readonly string[],
+  signal: AbortSignal,
+) {
+  const encrypted = session.encrypted;
+  if (!encrypted) throw new Error("Member additions are unavailable.");
+  if (people.some((pubkey) => !keyPattern.test(pubkey)))
+    throw new Error("Choose a valid person or agent.");
+  if (!canAddMembers(session, channelOf(session, channelId)))
+    throw new Error(
+      "This channel cannot add members right now. Refresh and try again.",
+    );
+  const invitable = new Set(await encrypted.invitable(people));
+  signal.throwIfAborted();
+  const missing = people.filter((pubkey) => !invitable.has(pubkey)).length;
+  if (missing)
+    throw new Error(
+      people.length === 1
+        ? "This account can’t join encrypted channels yet. It needs to open a Buzz app with encryption first."
+        : `${missing} of these accounts can’t join encrypted channels yet. Each needs to open a Buzz app with encryption first.`,
+    );
+  await encrypted.invite(channelId, people);
+  await session.channelWrites.refreshMembership(channelId);
+}
+
 /** Explicit single-person intent. Membership truth and pending writes stay
  * session-owned. Whatever the outcome, settles the batches it may complete. */
 export async function addChannelMember(
@@ -238,6 +268,10 @@ export async function addChannelMember(
   receipts?: LocalEvents,
   soloParticipant = false,
 ) {
+  if (session.encrypted?.has(channelId)) {
+    await addEncryptedMembers(session, channelId, [pubkey], signal);
+    return undefined;
+  }
   try {
     return await withMemberMigration(
       session.outbox,
@@ -701,6 +735,13 @@ export async function addChannelMembersAtOnce(
   const { migration } = intents.values().next().value ?? {};
   const members = new Set<string>();
   const stored = new Set<string>();
+  if (session.encrypted?.has(channelId))
+    try {
+      await addEncryptedMembers(session, channelId, people, signal);
+      return { members: new Set(people), stored };
+    } catch (error) {
+      return { members, stored, error };
+    }
   try {
     await withMemberMigration(session.outbox, channelId, migration, (journal) =>
       addMemberBatch(

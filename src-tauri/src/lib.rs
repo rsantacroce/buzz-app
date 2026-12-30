@@ -16,6 +16,7 @@ mod oauth_callback;
 use oauth_callback::OAuthCallbackHost;
 #[cfg(test)]
 mod browser_permissions_tests;
+mod e2ee;
 mod pairing;
 mod qr;
 #[cfg(unix)]
@@ -942,6 +943,10 @@ fn commands<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Sen
         relay_agent_log_proof,
         relay_archive,
         seen::seen_merge,
+        e2ee::e2ee_available,
+        e2ee::e2ee_start,
+        e2ee::e2ee_request,
+        e2ee::e2ee_stop,
         relay_agent_observer,
         relay_agent_control,
         relay_agent_memories_read,
@@ -1618,6 +1623,7 @@ pub fn run() {
         .manage(keep_awake::KeepAwake::default())
         .manage(identity)
         .manage(archive::ArchiveHost::default())
+        .manage(e2ee::E2eeHost::default())
         .manage(jev::JevHost::new())
         .manage(agent_env::AgentEnvs::new())
         .manage(claude_key::ClaudeKey::new())

@@ -2917,3 +2917,36 @@ it("searches and labels by profile names on a relay without verified identity", 
   );
   screen.getByRole("textbox", { name: "Message jack" });
 });
+
+it("says who can't get encrypted messages, and sends to an encrypted DM once they can", async () => {
+  const t = setup();
+  let ready: readonly string[] = [];
+  Object.assign(t.directMessages, {
+    encryption: true,
+    unencryptable: vi.fn(async (keys: readonly string[]) =>
+      keys.filter((key) => !ready.includes(key)),
+    ),
+    openEncrypted: vi.fn(async () => channel),
+  });
+  const view = t.mount();
+  await t.user.click(await screen.findByRole("option", { name: "Person 1" }));
+  await t.user.click(screen.getByRole("switch", { name: "Encrypted" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Person 1 can’t get encrypted messages yet",
+  );
+  await t.user.type(screen.getByRole("textbox"), "Secret");
+  expect(send()).toBeDisabled();
+
+  // They open an encrypted Buzz app; choosing them again checks again.
+  ready = [people[0]?.pubkey ?? ""];
+  await t.user.click(screen.getByRole("switch", { name: "Encrypted" }));
+  await t.user.click(screen.getByRole("switch", { name: "Encrypted" }));
+  expect(
+    await screen.findByText(/Only you and the people here can read/),
+  ).toBeVisible();
+  await t.user.click(send());
+  await waitFor(() => expect(t.onStarted).toHaveBeenCalled());
+  expect(t.directMessages.open).not.toHaveBeenCalled();
+  expect(t.messages.send.mock.calls[0]?.[0]).toBe(channel);
+  view.unmount();
+});

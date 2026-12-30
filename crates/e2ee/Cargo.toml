@@ -1,0 +1,34 @@
+[package]
+name = "buzz-e2ee"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "Marmot (MLS over Nostr) end-to-end encrypted channels for Buzz, built on MDK"
+
+[dependencies]
+# MDK, pinned to the tag block/buzz's e2ee workspace uses. Every MDK crate
+# must come from the same tag, and the root Cargo.toml mirrors MDK's
+# [patch.crates-io] entries, which a git dependency does not inherit.
+cgka-traits = { git = "https://github.com/marmot-protocol/mdk", tag = "marmotc-v0.24.0-rc.2" }
+cgka-engine = { git = "https://github.com/marmot-protocol/mdk", tag = "marmotc-v0.24.0-rc.2" }
+storage-sqlite = { git = "https://github.com/marmot-protocol/mdk", tag = "marmotc-v0.24.0-rc.2" }
+transport-nostr-peeler = { git = "https://github.com/marmot-protocol/mdk", tag = "marmotc-v0.24.0-rc.2" }
+transport-nostr-adapter = { git = "https://github.com/marmot-protocol/mdk", tag = "marmotc-v0.24.0-rc.2" }
+# The nostr revision MDK pins, so event types line up with MDK's.
+nostr = { git = "https://github.com/nostrdevkit/nostr", rev = "4904ffb85f60178375a1dda659a61793f36f03b8", default-features = false, features = ["std", "rand", "os-rng", "nip04", "nip49", "nip59"] }
+# Same SQLCipher build MDK's storage uses.
+rusqlite = { version = "0.41.0", default-features = false, features = ["bundled-sqlcipher-vendored-openssl"] }
+anyhow = "1"
+base64 = "0.22"
+futures-util = "0.3"
+hex = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "macros", "net", "time", "sync"] }
+tokio-tungstenite = { version = "0.29", features = ["rustls-tls-native-roots"] }
+tracing = "0.1"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+# The live test picks the TLS provider the desktop host installs at startup.
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }

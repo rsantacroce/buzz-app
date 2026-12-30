@@ -110,6 +110,8 @@ function OpenCreateChannelDialog({
   // Read once per opening: changing the setting mid-edit never flips a draft.
   const [startPrivate] = useState(newChannelsPrivatePreference);
   const [privateChannel, setPrivateChannel] = useState(startPrivate);
+  const encryptedControlId = useId();
+  const [encryptedChannel, setEncryptedChannel] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [groupId, setGroupId] = useState("");
@@ -320,25 +322,34 @@ function OpenCreateChannelDialog({
             ? "This workspace is no longer available. Choose another workspace or Team."
             : "Wait for saved workspaces to load, then try again.",
         );
-      await onCreate({
-        name: normalizedName,
-        visibility: privateChannel ? "private" : "open",
-        ...(lifetime === "temporary" ? { ttlSeconds: temporaryTtl } : {}),
-        ...(description.trim() ? { description: description.trim() } : {}),
-        // The selected template stays part of the request even when it
-        // currently resolves to nothing, so a retry still matches it.
-        ...(groupId || starred || templateId
-          ? {
-              setup: {
-                agents: templateSetup?.agents ?? [],
-                canvas: templateSetup?.canvas ?? "",
-                groupId,
-                ...(starred ? { starred: true } : {}),
-                templateId,
-              },
-            }
-          : {}),
-      });
+      // An encrypted channel is private and takes no template or lifetime.
+      if (encryptedChannel)
+        await onCreate({
+          name: normalizedName,
+          visibility: "private",
+          encrypted: true,
+          ...(description.trim() ? { description: description.trim() } : {}),
+        });
+      else
+        await onCreate({
+          name: normalizedName,
+          visibility: privateChannel ? "private" : "open",
+          ...(lifetime === "temporary" ? { ttlSeconds: temporaryTtl } : {}),
+          ...(description.trim() ? { description: description.trim() } : {}),
+          // The selected template stays part of the request even when it
+          // currently resolves to nothing, so a retry still matches it.
+          ...(groupId || starred || templateId
+            ? {
+                setup: {
+                  agents: templateSetup?.agents ?? [],
+                  canvas: templateSetup?.canvas ?? "",
+                  groupId,
+                  ...(starred ? { starred: true } : {}),
+                  templateId,
+                },
+              }
+            : {}),
+        });
       if (mounted.current) onOpenChange(false);
     } catch (reason) {
       if (mounted.current)
@@ -434,9 +445,9 @@ function OpenCreateChannelDialog({
                 id={privateControlId}
                 ref={privateSwitch}
                 aria-label="Private"
-                checked={privateChannel}
-                readOnly={busy}
-                aria-disabled={busy || undefined}
+                checked={privateChannel || encryptedChannel}
+                readOnly={busy || encryptedChannel}
+                aria-disabled={busy || encryptedChannel || undefined}
                 onCheckedChange={(checked) => {
                   if (!editing.current) return;
                   const choice = checked ? "private" : "public";
@@ -453,6 +464,25 @@ function OpenCreateChannelDialog({
                 Private
               </label>
             </span>
+            {session.encrypted && (
+              <span className={styles.privateAction}>
+                <Switch
+                  id={encryptedControlId}
+                  aria-label="End-to-end encrypted"
+                  checked={encryptedChannel}
+                  readOnly={busy}
+                  aria-disabled={busy || undefined}
+                  onCheckedChange={(checked) => {
+                    if (!editing.current) return;
+                    setEncryptedChannel(checked);
+                    setError("");
+                  }}
+                />
+                <label className="text-label-sm" htmlFor={encryptedControlId}>
+                  Encrypted
+                </label>
+              </span>
+            )}
             <Button
               variant="prominent"
               type="submit"

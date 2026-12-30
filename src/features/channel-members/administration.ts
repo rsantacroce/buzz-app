@@ -65,7 +65,12 @@ export function createMemberAdministration({
   held,
   canAccess,
   acceptDiscovery,
+  beforeRemoval,
 }: {
+  /** Runs before a removal of someone else is published, and stops it by
+   * rejecting: an end-to-end encrypted channel takes the person's keys away
+   * first, so they never keep keys after losing the channel. */
+  beforeRemoval?: ((id: string, pubkey: string) => Promise<void>) | undefined;
   reader?: RelayReader | undefined;
   writer?: ReadTransport["memberAdministration"];
   viewer: string;
@@ -339,6 +344,8 @@ export function createMemberAdministration({
           signal.throwIfAborted();
           if (active?.() === false)
             throw new DOMException("Member change cancelled", "AbortError");
+          if (change.role === "remove" && change.pubkey !== viewer)
+            await beforeRemoval?.(id, change.pubkey);
           publicationStarted = true;
           publishing.add(id);
           const receipt = await writer.publish(signed, signal);

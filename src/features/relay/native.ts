@@ -19,6 +19,7 @@ import {
 import { nativeSocket } from "./native-socket";
 import { RelayReadTooLarge } from "./errors";
 import { nativeIdentityEnabled } from "../identity/service";
+import type { EncryptedHostEvent } from "./encrypted-channels.ts";
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { EventTemplate } from "nostr-tools";
@@ -542,6 +543,8 @@ export async function connectNativeTransport(
 ): Promise<ReadTransport> {
   const origin = communityDestination(community).url;
   const observeRefusal = await nativeRefusals(origin);
+  // False in builds without the host's `e2ee` feature.
+  const encryption = await invoke<boolean>("e2ee_available").catch(() => false);
   const info = await nativeRelayInfo(origin, signal);
   const author = relaySelf(info);
   if (!author) throw new Error("Relay did not advertise its identity");
@@ -1148,6 +1151,22 @@ export async function connectNativeTransport(
         return event;
       },
     },
+    ...(encryption
+      ? {
+          encryptedChannels: {
+            start: (onEvent) =>
+              invoke<void>("e2ee_start", {
+                community: origin,
+                viewer: transport.viewer,
+                onEvent: new Channel<EncryptedHostEvent>(onEvent),
+              }),
+            request: (command) =>
+              invoke<unknown>("e2ee_request", { community: origin, command }),
+            stop: () =>
+              void invoke("e2ee_stop", { community: origin }).catch(() => {}),
+          },
+        }
+      : {}),
     readState: {
       ...(readCommunity ? { communityId: readCommunity } : {}),
       async decode(events: readonly RelayEvent[], signal: AbortSignal) {

@@ -58,6 +58,9 @@ export type ChannelSummary = Readonly<{
   private?: true;
   /** Relay-advertised default: the relay joins new community members here. */
   autoJoin?: true;
+  /** End-to-end encrypted (the relay's `e2ee` tag): only devices holding its
+   * keys can read it, whether or not this one does. */
+  encrypted?: true;
   /** Presentation-only parent from signed channel metadata; never grants access. */
   parentChannelId?: string | undefined;
   /** Marked Huddle room; presented through its parent conversation, not the sidebar. */

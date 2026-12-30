@@ -5,6 +5,7 @@ import {
   snapshotMessage,
   snapshotAttachments,
 } from "./forwarded-message";
+import type { EncryptedChannels } from "./encrypted-channels.ts";
 import { byteSize, OUTBOX_INPUT_MAX_BYTES } from "./budget";
 import { attestedOwner } from "../agents/owner-attestation";
 import { hasEventProof } from "./events";
@@ -110,7 +111,24 @@ export function createMessages(
   /** Reads relay-held events, which the loaded ones may not include.
    * Resolves undefined when the relay is unreachable while disconnected. */
   readRelay?: (filter: ReadFilter) => Promise<readonly EventData[] | undefined>,
+  /** End-to-end encrypted channels: their messages never reach the outbox,
+   * which would journal and publish them as plaintext. */
+  encrypted?: Pick<EncryptedChannels, "has" | "send">,
 ) {
+  const sealed = (channelId: string) => !!encrypted?.has(channelId);
+  /** Encrypt a kind-9 template on the host instead of publishing it. */
+  const sendSealed = (
+    channelId: string,
+    template: { content: string; tags: readonly (readonly string[])[] },
+    attachments: readonly UploadedAttachment[],
+  ) => {
+    if (!canWrite(channelId))
+      throw new Error("You don’t have write access to this conversation.");
+    if (attachments.length || template.tags.some(([name]) => name === "imeta"))
+      throw new Error("Encrypted channels can’t carry attachments yet.");
+    if (!encrypted) throw new Error("Encryption is unavailable");
+    return encrypted.send(channelId, template.content, template.tags);
+  };
   const writer = (
     kind: number,
     channelId: string,
@@ -118,6 +136,9 @@ export function createMessages(
   ) => {
     if (!canWrite(channelId, owner))
       throw new Error("You don’t have write access to this conversation.");
+    // The relay refuses plaintext there too; refuse before anything is saved.
+    if (sealed(channelId))
+      throw new Error("Encrypted channels support only text messages for now.");
     if (!outbox?.supports(kind))
       throw new Error("This connection cannot publish that operation");
     return outbox;
@@ -712,6 +733,20 @@ export function createMessages(
       picks: MentionPicks = {},
       threadTitle?: boolean,
     ) {
+      if (sealed(channelId))
+        return sendSealed(
+          channelId,
+          messageTemplate(
+            channelId,
+            content,
+            mentions,
+            attachments,
+            references,
+            picks,
+            threadTitle,
+          ),
+          attachments,
+        );
       const out = writer(9, channelId);
       return out.send(
         messageTemplate(
@@ -736,6 +771,8 @@ export function createMessages(
       picks: MentionPicks = {},
       threadTitle?: boolean,
     ) {
+      if (sealed(channelId))
+        throw new Error("Encrypted channels can’t schedule messages yet.");
       if (!canWrite(channelId))
         throw new Error("You don’t have write access to this conversation.");
       return messageTemplate(
@@ -935,6 +972,23 @@ export function createMessages(
       mediaTargetUrl?: string,
       broadcast = false,
     ) {
+      if (sealed(channelId))
+        return sendSealed(
+          channelId,
+          replyTemplate(
+            channelId,
+            rootId,
+            content,
+            mentions,
+            attachments,
+            parentId,
+            references,
+            picks,
+            mediaTargetUrl,
+            broadcast,
+          ),
+          attachments,
+        );
       const out = writer(9, channelId);
       return out.send(
         replyTemplate(
@@ -964,6 +1018,8 @@ export function createMessages(
       mediaTargetUrl?: string,
       broadcast = false,
     ) {
+      if (sealed(channelId))
+        throw new Error("Encrypted channels can’t schedule messages yet.");
       if (!canWrite(channelId))
         throw new Error("You don’t have write access to this conversation.");
       return replyTemplate(

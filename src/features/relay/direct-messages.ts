@@ -8,6 +8,7 @@ import type { ChannelQueries } from "./contracts";
 import type { ReadTransport } from "./transport";
 import type { RelayReader } from "./reader";
 import type { Outbox } from "./outbox";
+import type { EncryptedChannels } from "./encrypted-channels";
 import { searchedProfiles, type ProfileSearch } from "./profile-search";
 import type { ProfileQueries } from "./profile-directory";
 import { hasEventProof, newer, type RelayEvent } from "./events";
@@ -53,6 +54,11 @@ export function createDirectMessages(
   >,
   /** Identity labels, which tell namesakes apart, for an agent's refusal. */
   names?: Pick<IdentityNameView, "resolve">,
+  /** End-to-end encrypted conversations, where this device offers them. */
+  encrypted?: Pick<
+    EncryptedChannels,
+    "create" | "invitable" | "has" | "delivered"
+  >,
 ) {
   const available = !!transport?.openDirectMessage && !!outbox?.supports(9);
   const opened = new Set<(id: string) => void>();
@@ -119,6 +125,18 @@ export function createDirectMessages(
         "The conversation’s participants could not be confirmed. Try again.",
       );
     return channel.members ?? [];
+  }
+  async function unencryptable(
+    pubkeys: readonly string[],
+    signal: AbortSignal,
+  ) {
+    if (!encrypted) return [...pubkeys];
+    const people = pubkeys.filter(
+      (key) => !profiles?.snapshot().get(key)?.isAgent,
+    );
+    const ready = new Set(await encrypted.invitable(people));
+    signal.throwIfAborted();
+    return pubkeys.filter((key) => !ready.has(key));
   }
   return Object.freeze({
     available,
@@ -373,10 +391,40 @@ export function createDirectMessages(
       if (id !== channelId) for (const listener of [...opened]) listener(id);
       return id;
     },
+    /** Whether this app can start end-to-end encrypted DMs. */
+    encryption: !!encrypted && available,
+    /** Of `pubkeys`, who can't get encrypted messages: agents, which can't
+     * decrypt, and people who never opened a Buzz app with encryption. */
+    unencryptable,
+    /** Start a new end-to-end encrypted DM of `pubkeys`. Each must be able
+     * to get encrypted messages (see `unencryptable`). */
+    async openEncrypted(pubkeys: readonly string[], signal: AbortSignal) {
+      if (!encrypted || !available || !transport)
+        throw new Error("This app can’t start encrypted messages.");
+      if (!validDirectMessageParticipants(pubkeys, transport.viewer))
+        throw new Error("Choose between one and eight other people.");
+      const active = AbortSignal.any([lifetime, signal]);
+      const unable = await unencryptable(pubkeys, active);
+      if (unable.length)
+        throw new Error(
+          "Some people here can’t get encrypted messages yet. Remove them, or turn off Encrypted.",
+        );
+      const id = await encrypted.create({
+        name: "",
+        members: pubkeys,
+        channelType: "dm",
+      });
+      active.throwIfAborted();
+      await confirmed(id, [transport.viewer, ...pubkeys], active);
+      for (const listener of [...opened]) listener(id);
+      return id;
+    },
     delivery(id: string) {
       return journal?.snapshot().find((item) => item.event.id === id)?.delivery;
     },
     async delivered(id: string, channelId: string, signal: AbortSignal) {
+      if (encrypted?.has(channelId))
+        return encrypted.delivered(id, AbortSignal.any([lifetime, signal]));
       if (!outbox || !journal || !transport)
         throw new Error("Sending is unavailable.");
       const active = AbortSignal.any([lifetime, signal]);

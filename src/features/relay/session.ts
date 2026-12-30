@@ -1,4 +1,5 @@
 import { threadChannel, threadReference } from "./thread-reference";
+import { createEncryptedChannels } from "./encrypted-channels.ts";
 import type { LocalAgentSource } from "../agents/local-activity";
 // FOUNDATION: One relay session owns reads, local intent, delivery and shared views.
 import { mergeLegacyWorkspaces } from "./workspace-migration";
@@ -201,6 +202,7 @@ import {
   browserOutboxStorage,
   createOutbox,
   PublishDeferred,
+  type Outbox,
   type OutboxStorage,
   type OutgoingEvent,
 } from "./outbox";
@@ -564,6 +566,9 @@ export function createRelaySession(
       ? (options.ownerMentionStore ?? createOwnerMentionStore(transport.viewer))
       : undefined;
   const clock = new MessageClock();
+  const encrypted = transport?.encryptedChannels
+    ? createEncryptedChannels(transport.encryptedChannels, transport.viewer)
+    : undefined;
   const uploadAttachment = transport?.uploadAttachment;
   const writes =
     transport && writer
@@ -1918,6 +1923,7 @@ export function createRelaySession(
       clock,
       notifyListener: notify,
       ...(localViews ? { local: localViews } : {}),
+      ...(encrypted ? { encrypted } : {}),
     },
   );
   canAccess = channels.canAccess;
@@ -2017,6 +2023,11 @@ export function createRelaySession(
     canAccess: (id) =>
       !closed && !revoking && !cacheClearing && canReadRemote(id),
     acceptDiscovery: (events) => channels.acceptDiscovery(events),
+    beforeRemoval: encrypted
+      ? async (id, pubkey) => {
+          if (encrypted.has(id)) await encrypted.remove(id, [pubkey]);
+        }
+      : undefined,
   });
   const workflows = createWorkflows({
     profiles: profiles.queries,
@@ -4188,6 +4199,19 @@ export function createRelaySession(
         return createNamed(input);
       input = { ...input, name: canonicalDetailsName(input.name) };
       if (!transport) throw new Error("The community connection changed.");
+      if (input.encrypted) {
+        if (!encrypted)
+          throw new Error("This app can’t create encrypted channels.");
+        // The host creates the MLS group and the channel that claims it, so
+        // the two cannot disagree; then the roster read finds the channel.
+        const id = await encrypted.create({
+          name: input.name,
+          ...(input.description ? { description: input.description } : {}),
+          members: [],
+        });
+        refreshRoster(true);
+        return id;
+      }
       // A relay without NIP-CL drops label tags and refuses system channels:
       // refuse before any new write. An identical attempt that was already
       // signed may still be retried below.
@@ -4465,6 +4489,28 @@ export function createRelaySession(
     return messages === session.messages;
   }
   const readArtifactSummaries = transport?.artifactSummaries;
+  // An undelivered encrypted send is not in the outbox journal.
+  // Delegates rather than copies: copying would read the outbox's getters,
+  // which read this session, before it exists.
+  const sharedOutbox: Outbox | undefined =
+    writes && encrypted
+      ? Object.freeze(
+          Object.create(writes.outbox, {
+            retry: {
+              value: (...args: Parameters<Outbox["retry"]>) =>
+                encrypted.owns(args[0])
+                  ? encrypted.retry(args[0])
+                  : writes.outbox.retry(...args),
+            },
+            dismiss: {
+              value: async (...args: Parameters<Outbox["dismiss"]>) =>
+                encrypted.owns(args[0])
+                  ? encrypted.dismiss(args[0])
+                  : writes.outbox.dismiss(...args),
+            },
+          }) as Outbox,
+        )
+      : writes?.outbox;
   const session = Object.freeze({
     lifetimeSignal: lifetime.signal,
     artifactIncremental: transport?.artifactIncremental,
@@ -4732,6 +4778,7 @@ export function createRelaySession(
       () => profiles.queries.verifiedAuthority?.(),
       profiles.queries,
       identityNames,
+      encrypted,
     ),
     unread: unreadCapability,
     /** The relay's `/buzz/v1` list and totals; absent on a relay without it. */
@@ -4968,7 +5015,8 @@ export function createRelaySession(
             outgoing?.signed ??
             recent.peek(id)?.event ??
             retainedEvent(id) ??
-            outgoing?.event
+            outgoing?.event ??
+            encrypted?.find(id)
           );
         },
         emoji.tags,
@@ -5177,6 +5225,7 @@ export function createRelaySession(
               });
             }
           : undefined,
+        encrypted,
       ),
       /** UI eligibility only; signing/publication recheck the same role proof. */
       canRetry(event: Pick<EventData, "kind" | "tags">) {
@@ -5455,7 +5504,21 @@ export function createRelaySession(
       transport?.stableMedia ? { stable: true as const } : {},
     ),
     /** A plugin may request writes from this same interface when the host supports them. */
-    outbox: writes?.outbox,
+    outbox: sharedOutbox,
+    /** End-to-end encrypted channels on this device; undefined where the
+     * host cannot run them. */
+    encrypted: encrypted && {
+      has: encrypted.has,
+      ids: encrypted.ids,
+      status: encrypted.status,
+      offlineReason: encrypted.offlineReason,
+      subscribe: encrypted.subscribe,
+      create: encrypted.create,
+      invitable: encrypted.invitable,
+      invite: encrypted.invite,
+      remove: encrypted.remove,
+      members: encrypted.members,
+    },
     /** People by profile name only; see `createProfileSearch`. */
     searchProfiles: (query: string, settings: ProfileSearchOptions) =>
       finiteRead(undefined, settings, (signal) =>
@@ -7184,6 +7247,7 @@ export function createRelaySession(
     },
     dispose() {
       closed = true;
+      encrypted?.dispose();
       resumes.clear();
       pendingThreadChecks?.clear();
       stopLiveRecovery();
