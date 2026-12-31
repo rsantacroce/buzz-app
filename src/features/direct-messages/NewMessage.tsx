@@ -959,6 +959,11 @@ export function NewMessage({
             )}
           </p>
         )}
+        {encryption && recipients.length > 0 && !unencryptable && (
+          <p role="status">
+            Checking whether {recipientNames} can get encrypted messages…
+          </p>
+        )}
         {encryption &&
           !existing &&
           recipients.length > 0 &&

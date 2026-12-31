@@ -2921,16 +2921,27 @@ it("searches and labels by profile names on a relay without verified identity", 
 it("says who can't get encrypted messages, and sends to an encrypted DM once they can", async () => {
   const t = setup();
   let ready: readonly string[] = [];
+  let answer!: () => void;
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
   Object.assign(t.directMessages, {
     encryption: true,
-    unencryptable: vi.fn(async (keys: readonly string[]) =>
-      keys.filter((key) => !ready.includes(key)),
-    ),
+    unencryptable: vi.fn(async (keys: readonly string[]) => {
+      await answered;
+      return keys.filter((key) => !ready.includes(key));
+    }),
     openEncrypted: vi.fn(async () => channel),
   });
   const view = t.mount();
   await t.user.click(await screen.findByRole("option", { name: "Person 1" }));
   await t.user.click(screen.getByRole("switch", { name: "Encrypted" }));
+  expect(
+    await screen.findByText(
+      "Checking whether Person 1 can get encrypted messages…",
+    ),
+  ).toBeVisible();
+  answer();
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Person 1 can’t get encrypted messages yet",
   );

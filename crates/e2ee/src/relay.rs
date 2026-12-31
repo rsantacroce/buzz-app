@@ -23,6 +23,12 @@ use tokio_tungstenite::tungstenite::Message;
 /// How long to wait for the relay's NIP-42 challenge and for `OK` replies.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// Longest the connection may go without a frame from the relay before it
+/// counts as dead. Buzz relays ping every 30 seconds, so silence this long
+/// means a connection lost without a close, such as across a computer's
+/// sleep: waiting on it would stall every query until its own timeout.
+const SILENCE_LIMIT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 75 });
+
 /// Items a subscription may buffer before the reader gives up on it. A
 /// consumer that falls this far behind loses the subscription (it ends, as
 /// if closed) rather than growing memory without bound.
@@ -52,6 +58,8 @@ struct Pending {
     oks: HashMap<String, oneshot::Sender<(bool, String)>>,
     subs: HashMap<String, mpsc::Sender<SubscriptionItem>>,
     auth_challenge: Option<oneshot::Sender<String>>,
+    /// The connection is gone: nothing more will arrive.
+    closed: bool,
 }
 
 /// An authenticated websocket connection to one Buzz relay.
@@ -75,7 +83,7 @@ impl RelayConnection {
 
         let reader_pending = Arc::clone(&pending);
         tokio::spawn(async move {
-            while let Some(frame) = stream.next().await {
+            while let Ok(Some(frame)) = tokio::time::timeout(SILENCE_LIMIT, stream.next()).await {
                 let text = match frame {
                     Ok(Message::Text(text)) => text.to_string(),
                     Ok(Message::Close(_)) | Err(_) => break,
@@ -85,6 +93,7 @@ impl RelayConnection {
             }
             // Connection gone: wake everyone still waiting.
             let mut p = lock(&reader_pending);
+            p.closed = true;
             p.oks.clear();
             for (_, tx) in p.subs.drain() {
                 let _ = tx.try_send(SubscriptionItem::Closed("connection closed".into()));
@@ -157,7 +166,13 @@ impl RelayConnection {
     ) -> Result<(String, mpsc::Receiver<SubscriptionItem>)> {
         let sub_id = format!("e2ee-{}", self.next_sub.fetch_add(1, Ordering::Relaxed));
         let (tx, rx) = mpsc::channel(SUBSCRIPTION_BUFFER);
-        lock(&self.pending).subs.insert(sub_id.clone(), tx);
+        {
+            let mut p = lock(&self.pending);
+            if p.closed {
+                bail!("relay connection closed");
+            }
+            p.subs.insert(sub_id.clone(), tx);
+        }
         let mut frame = vec![json!("REQ"), json!(sub_id)];
         frame.extend(filters);
         self.send(Value::Array(frame)).await?;
@@ -172,7 +187,13 @@ impl RelayConnection {
 
     async fn send_and_wait(&self, frame: Value, id: EventId) -> Result<(bool, String)> {
         let (tx, rx) = oneshot::channel();
-        lock(&self.pending).oks.insert(id.to_hex(), tx);
+        {
+            let mut p = lock(&self.pending);
+            if p.closed {
+                bail!("relay connection closed");
+            }
+            p.oks.insert(id.to_hex(), tx);
+        }
         self.send(frame).await?;
         tokio::time::timeout(REPLY_TIMEOUT, rx)
             .await
@@ -245,5 +266,52 @@ fn dispatch(pending: &std::sync::Mutex<Pending>, text: &str) {
             }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A relay that authenticates the client and then goes silent without
+    /// closing, as a connection lost across sleep does.
+    async fn relay_that_goes_silent() -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+            ws.send(Message::Text(
+                json!(["AUTH", "challenge"]).to_string().into(),
+            ))
+            .await
+            .unwrap();
+            while let Some(Ok(Message::Text(text))) = ws.next().await {
+                let frame: Value = serde_json::from_str(&text).unwrap();
+                if frame[0] == "AUTH" {
+                    let id = frame[1]["id"].clone();
+                    ws.send(Message::Text(
+                        json!(["OK", id, true, ""]).to_string().into(),
+                    ))
+                    .await
+                    .unwrap();
+                    break;
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            drop(ws);
+        });
+        url
+    }
+
+    #[tokio::test]
+    async fn a_silent_connection_fails_queries_at_once() {
+        let conn = RelayConnection::connect(&relay_that_goes_silent().await, &Keys::generate())
+            .await
+            .unwrap();
+        tokio::time::sleep(SILENCE_LIMIT + Duration::from_millis(500)).await;
+        let started = tokio::time::Instant::now();
+        assert!(conn.query(vec![json!({"kinds": [1]})]).await.is_err());
+        assert!(started.elapsed() < Duration::from_secs(1));
     }
 }
